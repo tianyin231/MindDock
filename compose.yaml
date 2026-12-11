@@ -16,6 +16,9 @@ x-logging: &logging
 x-app: &app
   image: ghcr.io/tianyin231/minddock:${MINDDOCK_TAG:-main}
   restart: unless-stopped
+  # python 作为 1 号进程不会回收收养来的孤儿进程（例如 docker compose exec 里被中断的命令）。
+  # 交给 Docker 自带的 init（docker-init）回收，避免僵尸进程堆积。
+  init: true
   env_file: .env
   environment:
     MINDDOCK_OPENLIST_URL: http://openlist:5244
