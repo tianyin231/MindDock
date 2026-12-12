@@ -34,6 +34,11 @@ ENV PATH="/app/server/.venv/bin:$PATH" \
 RUN useradd --system --uid 10001 --no-create-home minddock && mkdir -p /data && chown minddock /data
 USER minddock
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4)"
+# 用 exec 形式：超时后 Docker 直接结束这一个 python 进程，不会像 shell 形式那样只结束 sh、
+# 把里面的 python 留给 1 号进程，退出后变成僵尸。
+# 基础镜像 python:3.12-slim-bookworm 没有 curl / wget，所以用镜像里现成的 python 发请求。
+# 超时 15s：检查每次都要新起一个 python 解释器，宿主机 CPU 被抢占（steal）严重时 5s 不够；
+# 接口本身不响应时，仍由 urlopen 的 timeout=4 在约 4 秒内失败。
+HEALTHCHECK --interval=30s --timeout=15s --start-period=10s \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4)"]
 CMD ["python", "-m", "minddock", "panel", "--host", "0.0.0.0", "--port", "8080", "--proxy-headers"]

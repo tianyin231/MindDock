@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 
 from conftest import setup_account
@@ -83,7 +84,7 @@ def make_worker(tmp_path, *, recipient: str, storage_configured: bool):
     return worker, fake
 
 
-def test_run_creates_uploads_and_prunes(tmp_path):
+def test_run_creates_uploads_and_prunes(tmp_path, monkeypatch):
     public, _ = backup.generate_keypair()
     worker, fake = make_worker(tmp_path, recipient=public, storage_configured=True)
     folder = "/quark/MindDock/backups"
@@ -92,13 +93,16 @@ def test_run_creates_uploads_and_prunes(tmp_path):
     for d in range(1, 21):
         fake.files[f"{folder}/minddock-202610{d:02d}-031500.tar.gz.age"] = 1
 
+    # 新备份与上面的每日备份同月，避免测试运行日期改变按月保留的范围。
+    now = datetime.fromisoformat("2026-10-25T03:15:00+08:00")
+    monkeypatch.setattr(backup, "create_backup", partial(backup.create_backup, now=now))
     result = asyncio.run(backup_runner.run(worker))
     assert result is not None
     state = backup.status(worker.conn)
     assert state["ok"] is True and state["last"]["name"] == result["name"]
     assert state["remote"]["ok"] is True
     assert fake.puts == [f"/quark/MindDock/backups/{result['name']}"]
-    # 每月一份只留有备份的最近 12 个月：本月 + 2025-02 到 2025-12
+    # 每月一份只留有备份的最近 12 个月：2026-10 + 2025-02 到 2025-12
     assert "minddock-20240115-031500.tar.gz.age" in fake.removed
     assert "minddock-20250115-031500.tar.gz.age" in fake.removed
     assert "minddock-20250215-031500.tar.gz.age" not in fake.removed
